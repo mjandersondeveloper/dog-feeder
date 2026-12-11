@@ -127,15 +127,17 @@ function getNextReminderAt({
   status = {},
   settings = {},
   now = Date.now(),
-  timeZone = DEFAULT_TIME_ZONE
+  timeZone
 }) {
+  const reminderTimeZone =
+    timeZone || settings.reminderTimeZone || DEFAULT_TIME_ZONE;
   const nowMillis = toMillis(now);
   if (nowMillis === null) {
     throw new TypeError("A valid current time is required");
   }
 
   const nowDate = new Date(nowMillis);
-  const today = getZonedParts(nowDate, timeZone);
+  const today = getZonedParts(nowDate, reminderTimeZone);
   const { hour, minute } = getReminderTime(settings);
   const lastFedAt = toMillis(status.lastFedAt);
   const reminderSentAt = toMillis(status.reminderSentAt);
@@ -145,10 +147,15 @@ function getNextReminderAt({
 
   if (
     lastFedAt !== null &&
-    sameLocalDate(new Date(lastFedAt), nowDate, timeZone)
+    sameLocalDate(new Date(lastFedAt), nowDate, reminderTimeZone)
   ) {
     const tomorrow = addCalendarDays(today, 1);
-    nextReminderAt = dateAtLocalTime(tomorrow, hour, minute, timeZone).getTime();
+    nextReminderAt = dateAtLocalTime(
+      tomorrow,
+      hour,
+      minute,
+      reminderTimeZone
+    ).getTime();
   } else {
     const reminderCycleActive =
       reminderSentAt !== null &&
@@ -162,7 +169,7 @@ function getNextReminderAt({
     } else {
       nextReminderAt = Math.max(
         nowMillis,
-        dateAtLocalTime(today, hour, minute, timeZone).getTime()
+        dateAtLocalTime(today, hour, minute, reminderTimeZone).getTime()
       );
     }
   }
@@ -176,12 +183,14 @@ function getNextReminderAt({
 
 function getReminderInputSignature(status, settings) {
   const { hour, minute } = getReminderTime(settings);
+  const timeZone = settings.reminderTimeZone || DEFAULT_TIME_ZONE;
 
   return JSON.stringify([
     toMillis(status.lastFedAt),
     toMillis(status.snoozedUntil),
     hour,
-    minute
+    minute,
+    timeZone
   ]);
 }
 

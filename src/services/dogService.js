@@ -1,6 +1,7 @@
 import {
   doc,
   updateDoc,
+  deleteField,
   onSnapshot,
   collection,
   addDoc,
@@ -37,6 +38,12 @@ export const markFed = async (userName) => {
 export const setSnooze = async (timestamp) => {
   await updateDoc(statusRef, {
     snoozedUntil: timestamp
+  });
+};
+
+export const clearSnooze = async () => {
+  await updateDoc(statusRef, {
+    snoozedUntil: deleteField()
   });
 };
 

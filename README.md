@@ -82,9 +82,9 @@ Feed history updates on all devices (real-time subscription)
 
 #### 2. Reminder System (Cloud Tasks)
 
-Firestore changes to `dog/status` or `dog/settings` recalculate the next eligible reminder and enqueue one task. The task checks the current state before sending; stale tasks from a feed, snooze, or settings change are discarded. After sending, it schedules the next task four hours later.
+Firestore changes to `dog/status` or `dog/settings` recalculate the next eligible reminder and enqueue one task. The task checks the current state before sending; stale tasks from a feed, snooze, or settings change are discarded. Transient task failures are retried for up to five delivery attempts. After sending, it schedules the next task four hours later.
 
-- Reminder times and feed-date comparisons use `America/New_York`.
+- Reminder times and feed-date comparisons use the time zone saved from the device that last saved Settings. Existing settings without a saved time zone are initialized from the first device that opens the updated app; the fallback remains `America/New_York`.
 - If the dog was fed today, reminders resume at the configured time the next day.
 - If no feed has been recorded, the first reminder is sent at the configured time and repeats every four hours until feeding is recorded, including overnight.
 - An active snooze moves the next task to the later of the snooze expiry and the next eligible reminder time.
@@ -93,7 +93,7 @@ Firestore changes to `dog/status` or `dog/settings` recalculate the next eligibl
 #### 3. Settings Management
 
 ```
-User updates settings (reminder time, snooze duration, name)
+User updates settings (reminder time, snooze date/time, name)
     ↓
 updateSettings() and updateUser() save to Firestore
     ↓
@@ -122,7 +122,7 @@ UI re-renders with new values
 {
   reminderHour: number,          // Reminder time hour (0-23)
   reminderMinute: number,        // Reminder time minute (0-59)
-  defaultSnoozeHours: number     // How long to snooze (in hours)
+  reminderTimeZone: string       // IANA time zone from the device that saved Settings
 }
 ```
 
@@ -130,7 +130,7 @@ UI re-renders with new values
 ```javascript
 {
   generation: number,           // Invalidates tasks after relevant state changes
-  sourceSignature: string,      // Feed, snooze, and reminder-time inputs
+  sourceSignature: string,      // Feed, snooze, time, and time-zone inputs
   nextReminderAt: timestamp,   // Due time for the single queued reminder
   nextTaskId: string            // Deterministic id for task deduplication
 }
@@ -190,7 +190,8 @@ The main interface shows:
 - **I Fed The Dog Button**
   - Enabled: Green, clickable
   - Disabled: Gray with ✅, if dog already fed today
-- **Snooze Reminders Button** - Pauses reminders for configured duration
+- **Set Snooze Time Button** - Choose the date and time reminders should resume
+- **Cancel Snooze Button** - Immediately resumes reminders when a snooze is active
 - **Feed History Table** - Last 10 feeding logs with name and timestamp
 
 ### Settings Panel
@@ -200,9 +201,10 @@ Click the **⚙️ Settings** button to open the settings modal:
 - **Name** - Your name/identifier (displayed in feeding logs and notifications)
 - **Reminder Time** - Time picker for when daily reminders should start (default 6 PM)
 - **Notifications** - Checkbox to enable/disable push notifications
-- **Default Snooze Hours** - How many hours to snooze when clicking snooze button (default 2)
+- **Snooze Until** - Set a specific local date and time for reminders to resume
 
-Click **Save** to persist changes.
+Click **Save Changes** to persist changes. Close or cancel the dialog to discard
+unsaved edits. Reminder time and snooze date/time use the device's local time zone.
 
 ## Development Setup
 

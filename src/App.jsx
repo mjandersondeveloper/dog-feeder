@@ -1,13 +1,13 @@
 import "./styles/app.css";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   subscribeToStatus,
   markFed,
   getFeedHistory,
   initializeReminderSchedule,
-  setSnooze
+  clearSnooze
 } from "./services/dogService";
-import { subscribeToSettings } from "./services/settingsService";
+import { subscribeToSettings, updateSettings } from "./services/settingsService";
 import { subscribeToUser, updateUser } from "./services/userService";
 import SettingsPanel from "./components/SettingsPanel";
 import {
@@ -15,12 +15,26 @@ import {
   refreshNotificationToken
 } from "./services/firebase";
 
-const feedDateFormatter = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/New_York",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit"
-});
+function toTimestampMillis(value) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (value instanceof Date) {
+    const timestamp = value.getTime();
+    return Number.isFinite(timestamp) ? timestamp : null;
+  }
+  if (value && typeof value.toMillis === "function") {
+    return value.toMillis();
+  }
+  if (value && typeof value.toDate === "function") {
+    return toTimestampMillis(value.toDate());
+  }
+  if (typeof value === "string") {
+    const timestamp = Date.parse(value);
+    return Number.isFinite(timestamp) ? timestamp : null;
+  }
+  return null;
+}
 
 export default function App() {
   const [status, setStatus] = useState(null);
@@ -28,6 +42,10 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [history, setHistory] = useState([]);
   const [notificationError, setNotificationError] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const initializedTimeZone = useRef(false);
+  const [snoozeClockTick, setSnoozeClockTick] = useState(0);
+  const snoozedUntil = toTimestampMillis(status?.snoozedUntil);
 
   const loadHistory = useCallback(async () => {
     setHistory(await getFeedHistory());
@@ -51,6 +69,41 @@ export default function App() {
       unsubUser();
     };
   }, [loadHistory]);
+
+  useEffect(() => {
+    if (!settings || settings.reminderTimeZone || initializedTimeZone.current) {
+      return;
+    }
+
+    initializedTimeZone.current = true;
+    const reminderTimeZone =
+      Intl.DateTimeFormat().resolvedOptions().timeZone || "America/New_York";
+    updateSettings({ reminderTimeZone }).catch((error) => {
+      initializedTimeZone.current = false;
+      console.error("Failed to initialize the reminder time zone:", error);
+      setNotificationError(
+        "Reminder time zone could not be saved. Save Settings to retry."
+      );
+    });
+  }, [settings]);
+
+  useEffect(() => {
+    if (snoozedUntil === null) {
+      return undefined;
+    }
+
+    const remaining = snoozedUntil - Date.now();
+    if (remaining <= 0) {
+      return undefined;
+    }
+
+    const timeoutId = window.setTimeout(
+      () => setSnoozeClockTick((tick) => tick + 1),
+      Math.min(remaining, 2_147_483_647)
+    );
+
+    return () => window.clearTimeout(timeoutId);
+  }, [snoozeClockTick, snoozedUntil]);
 
   useEffect(() => {
     if (!status || status.reminderScheduleBootstrapAt) {
@@ -134,11 +187,13 @@ export default function App() {
     await loadHistory();
   };
 
-  const handleSnooze = async () => {
-    const snoozeUntil =
-      Date.now() + settings.defaultSnoozeHours * 60 * 60 * 1000;
-
-    await setSnooze(snoozeUntil);
+  const handleCancelSnooze = async () => {
+    try {
+      await clearSnooze();
+    } catch (error) {
+      console.error("Failed to cancel snooze:", error);
+      setNotificationError("Snooze could not be cancelled. Please try again.");
+    }
   };
 
   if (!status || !settings || !user) {
@@ -146,14 +201,31 @@ export default function App() {
   }
 
   const currentDate = new Date();
+  const feedTimeZone = settings.reminderTimeZone || "America/New_York";
+  const feedDateFormatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: feedTimeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  });
   const alreadyFedToday =
     status.lastFedAt &&
     feedDateFormatter.format(new Date(status.lastFedAt)) ===
       feedDateFormatter.format(currentDate);
+  const snoozeIsActive =
+    Number.isFinite(snoozedUntil) && currentDate.getTime() < snoozedUntil;
 
   return (
     <div className="app">
-      <SettingsPanel />
+      <SettingsPanel
+        open={settingsOpen}
+        onOpen={() => setSettingsOpen(true)}
+        onClose={() => setSettingsOpen(false)}
+        settings={settings}
+        snoozeIsActive={snoozeIsActive}
+        status={status}
+        user={user}
+      />
       {notificationError && (
         <p role="alert">{notificationError}</p>
       )}
@@ -171,12 +243,11 @@ export default function App() {
             {status.fedBy || "Nobody yet"}
           </p>
 
-          {status.snoozedUntil &&
-            currentDate.getTime() < status.snoozedUntil && (
-              <p>
-                <strong>Snoozed Until:</strong><br />
-                {new Date(status.snoozedUntil).toLocaleString()}
-              </p>
+          {snoozeIsActive && (
+            <p>
+              <strong>Snoozed Until:</strong><br />
+              {new Date(snoozedUntil).toLocaleString()}
+            </p>
           )}
         </div>
 
@@ -191,10 +262,18 @@ export default function App() {
         </button>
         <button
           className="secondary-button"
-          onClick={handleSnooze}
+          onClick={() => setSettingsOpen(true)}
         >
-          😴 Snooze Reminders
+          😴 Set Snooze Time
         </button>
+        {snoozeIsActive && (
+          <button
+            className="secondary-button cancel-snooze-button"
+            onClick={handleCancelSnooze}
+          >
+            Cancel Snooze
+          </button>
+        )}
       </div>
 
       <div className="card">

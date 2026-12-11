@@ -52,6 +52,7 @@ async function sendPush(notification, kind) {
 
   let successCount = 0;
   let failureCount = 0;
+  const failureCodes = {};
 
   for (let index = 0; index < tokens.length; index += 500) {
     const batch = tokens.slice(index, index + 500);
@@ -80,8 +81,12 @@ async function sendPush(notification, kind) {
 
     const invalidTokens = [];
     response.responses.forEach((result, responseIndex) => {
-      if (!result.success && INVALID_TOKEN_CODES.has(result.error?.code)) {
-        invalidTokens.push(batch[responseIndex]);
+      if (!result.success) {
+        const code = result.error?.code || "unknown";
+        failureCodes[code] = (failureCodes[code] || 0) + 1;
+        if (INVALID_TOKEN_CODES.has(code)) {
+          invalidTokens.push(batch[responseIndex]);
+        }
       }
     });
 
@@ -106,7 +111,8 @@ async function sendPush(notification, kind) {
   console.info("FCM multicast completed", {
     kind,
     successCount,
-    failureCount
+    failureCount,
+    failureCodes
   });
 
   return { successCount, failureCount };
@@ -256,7 +262,7 @@ exports.reminderDispatch = onTaskDispatched(
     region: REGION,
     timeoutSeconds: 180,
     retryConfig: {
-      maxAttempts: 0,
+      maxAttempts: 5,
       minBackoffSeconds: 10,
       maxBackoffSeconds: 300,
       maxDoublings: 5
