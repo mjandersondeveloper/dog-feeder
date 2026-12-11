@@ -16,6 +16,19 @@ test("schedules the configured reminder using America/New_York across DST", () =
     now: Date.parse("2026-03-08T16:00:00.000Z")
   });
 
+  test("schedules the configured reminder in the saved device time zone", () => {
+    const nextReminderAt = getNextReminderAt({
+      settings: {
+        reminderHour: 8,
+        reminderMinute: 0,
+        reminderTimeZone: "America/Los_Angeles"
+      },
+      now: Date.parse("2026-03-08T14:00:00.000Z")
+    });
+
+    assert.equal(nextReminderAt.toISOString(), "2026-03-08T15:00:00.000Z");
+  });
+
   assert.equal(nextReminderAt.toISOString(), "2026-03-08T22:00:00.000Z");
 });
 
@@ -74,6 +87,13 @@ test("reminder input signatures change for feed, snooze, and schedule updates", 
   );
   assert.notEqual(
     getReminderInputSignature({}, { reminderHour: 19, reminderMinute: 0 }),
+    baseline
+  );
+  assert.notEqual(
+    getReminderInputSignature(
+      {},
+      { ...settings, reminderTimeZone: "America/Los_Angeles" }
+    ),
     baseline
   );
 });
